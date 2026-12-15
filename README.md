@@ -9,7 +9,7 @@ The site does not store appointments. It asks a separate booking API which days 
 | Part | Role | Runs on |
 | --- | --- | --- |
 | This website | Marketing page and booking form | Vercel, [ashine.si](https://ashine.si) |
-| Booking API | Calendar, database, and email | Railway |
+| Booking API | Java 21 and Spring Boot. Calendar, Postgres, and email | Railway |
 | Admin | The owner's day, week, and settings | Vercel |
 
 ## How a booking works
@@ -90,6 +90,8 @@ These are the live admin screens. The public form is the front door. This is the
 
 ## Stack
 
+This website:
+
 - Next.js 15 (App Router)
 - React 18
 - TypeScript
@@ -97,6 +99,8 @@ These are the live admin screens. The public form is the front door. This is the
 - next-intl
 - Framer Motion
 - Google Maps for the service area, Google Places for reviews
+
+The booking API is a separate service, written in Java 21 with Spring Boot, backed by PostgreSQL. The admin app is Next.js.
 
 ## Run locally
 
