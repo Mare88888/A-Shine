@@ -51,7 +51,14 @@ Set `NEXT_PUBLIC_BOOKING_API_URL` to the API origin, with no trailing slash.
 
 The service-area map loads with the page through the Maps JavaScript API. Reviews are fetched on the server from Google Places, with a static fallback if that request fails.
 
-## Run
+## Design
+
+- Dark premium palette (near-black / charcoal) with cyan accent (`#00b8db`)
+- Mobile-first layout, sticky nav, smooth anchor scrolling
+- Motion via Framer Motion (section entrances, carousel, gallery)
+- Semantic HTML, focus states, bilingual copy throughout
+
+## Run locally
 
 ```bash
 npm install
@@ -59,3 +66,7 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
+
+```bash
+npm run build && npm start
+```

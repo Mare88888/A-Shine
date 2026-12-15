@@ -1,13 +1,23 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useTranslations, useLocale } from 'next-intl'
+import { Link } from '@/i18n/navigation'
 import { motion } from 'framer-motion'
 import { SectionEntrance } from '@/components/MotionSection'
 import { buttonTap } from '@/lib/motion'
 import { EmailIcon, PhoneIcon } from './Footer'
 import { carCleaningPackages, carDetailingPackages } from './Pricing'
 import { CONTACT_EMAIL } from '@/config/site'
+import {
+  BookingApiError,
+  createBooking,
+  fetchAvailability,
+  formatSlotTime,
+  todayInMaribor,
+  toServiceCode,
+} from '@/lib/booking-api'
+import BookingDatePicker from '@/components/BookingDatePicker'
 
 const PACKAGE_CUSTOM_ID = 'custom'
 
@@ -26,8 +36,9 @@ const INITIAL_FORM_VALUES: Record<string, string> = {
   serviceCategory: '',
   service: '',
   locationType: '',
-  distance: '',
+  streetAddress: '',
   date: '',
+  startsAt: '',
   message: '',
 }
 
@@ -46,8 +57,9 @@ interface FormErrors {
   serviceCategory?: string
   service?: string
   locationType?: string
-  distance?: string
+  streetAddress?: string
   date?: string
+  startsAt?: string
   message?: string
 }
 
@@ -109,6 +121,9 @@ export default function Contact() {
   const [errors, setErrors] = useState<FormErrors>({})
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const [values, setValues] = useState<Record<string, string>>({ ...INITIAL_FORM_VALUES })
+  const [slots, setSlots] = useState<string[]>([])
+  const [slotsLoading, setSlotsLoading] = useState(false)
+  const [slotsFailed, setSlotsFailed] = useState(false)
 
   const serviceTypes = useMemo(
     () => [
@@ -125,15 +140,48 @@ export default function Contact() {
     ] as const,
     [t]
   )
-  const distanceOptions = useMemo(
-    () => [
-      { value: '25', label: t('distance25') },
-      { value: '100', label: t('distance100') },
-      { value: '200', label: t('distance200') },
-    ] as const,
-    [t]
-  )
   const customPackageLabel = t('customPackage')
+  const today = todayInMaribor()
+
+  const serviceCode = useMemo(() => {
+    if (!values.serviceCategory) return null
+    if (categoryHasPackages(values.serviceCategory) && !values.service) return null
+    try {
+      return toServiceCode(values.serviceCategory, values.service)
+    } catch {
+      return null
+    }
+  }, [values.serviceCategory, values.service])
+
+  useEffect(() => {
+    if (!values.date || !serviceCode) {
+      setSlots([])
+      setSlotsLoading(false)
+      setSlotsFailed(false)
+      return
+    }
+    const ac = new AbortController()
+    setSlotsLoading(true)
+    setSlotsFailed(false)
+    fetchAvailability(values.date, serviceCode, ac.signal)
+      .then((data) => {
+        setSlots(data.starts)
+        setValues((prev) =>
+          prev.startsAt && !data.starts.includes(prev.startsAt)
+            ? { ...prev, startsAt: '' }
+            : prev
+        )
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        setSlots([])
+        setSlotsFailed(true)
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) setSlotsLoading(false)
+      })
+    return () => ac.abort()
+  }, [values.date, serviceCode])
 
   function validateField(name: keyof FormErrors, value: string): string | undefined {
     const trimmed = value.trim()
@@ -153,22 +201,19 @@ export default function Contact() {
         return !trimmed ? t('errors.service') : undefined
       case 'locationType':
         return !trimmed ? t('errors.locationType') : undefined
-      case 'distance':
-        return values.locationType === 'mobile' && !trimmed ? t('errors.distance') : undefined
+      case 'streetAddress':
+        return values.locationType === 'mobile' && !trimmed ? t('errors.streetAddress') : undefined
       case 'date': {
         if (!trimmed) return t('errors.date')
         const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed)
         if (!match) return t('errors.date')
         const year = Number(match[1])
-        const month = Number(match[2])
-        const day = Number(match[3])
-        const selected = new Date(year, month - 1, day, 0, 0, 0, 0)
-        const today = new Date()
-        today.setHours(0, 0, 0, 0)
-        if (selected < today) return t('errors.datePast')
+        if (trimmed < todayInMaribor()) return t('errors.datePast')
         if (year > 2050) return t('errors.dateYearHigh')
         return undefined
       }
+      case 'startsAt':
+        return !trimmed ? t('errors.startsAt') : undefined
       case 'message':
         return trimmed && trimmed.length < 10 ? t('errors.message') : undefined
       default:
@@ -194,7 +239,10 @@ export default function Contact() {
         next.service = categoryHasPackages(value) ? '' : PACKAGE_CUSTOM_ID
       }
       if (name === 'locationType') {
-        next.distance = value === 'mobile' ? prev.distance : ''
+        next.streetAddress = value === 'mobile' ? prev.streetAddress : ''
+      }
+      if (name === 'date' || name === 'serviceCategory' || name === 'service') {
+        next.startsAt = ''
       }
       return next
     })
@@ -212,44 +260,66 @@ export default function Contact() {
     setErrors((prev) => ({ ...prev, [name]: validateField(name as keyof FormErrors, value) }))
   }
 
-  function getServiceLabel(serviceCategory: string, packageId: string): string {
-    if (serviceCategory === 'custom') return t('serviceCustom')
-    if (serviceCategory === 'cleaning') return t('serviceCleaning')
-    const categoryLabel = t('serviceDetailing')
-    if (packageId === PACKAGE_CUSTOM_ID) {
-      return `${categoryLabel} - ${customPackageLabel}`
+  async function refreshSlots(date: string, code: string) {
+    setSlotsLoading(true)
+    setSlotsFailed(false)
+    try {
+      const data = await fetchAvailability(date, code)
+      setSlots(data.starts)
+      setValues((prev) =>
+        prev.startsAt && !data.starts.includes(prev.startsAt)
+          ? { ...prev, startsAt: '' }
+          : prev
+      )
+    } catch {
+      setSlots([])
+      setSlotsFailed(true)
+    } finally {
+      setSlotsLoading(false)
     }
-    const packages = getPackagesForType(serviceCategory)
-    const pkg = packages.find((p) => p.id === packageId)
-    const pkgName = pkg ? tPricing(`packages.${pkg.id}.name`) : packageId
-    return pkg ? `${categoryLabel} - ${pkgName}` : packageId
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setSubmitError(null)
-    setTouched({ name: true, email: true, phone: true, serviceCategory: true, service: true, locationType: true, distance: true, date: true, message: true })
+    setTouched({ name: true, email: true, phone: true, serviceCategory: true, service: true, locationType: true, streetAddress: true, date: true, startsAt: true, message: true })
     const nextErrors = validateAll()
     if (Object.keys(nextErrors).length > 0) return
+    if (!serviceCode) {
+      setSubmitError(t('errors.submitError'))
+      return
+    }
     setSending(true)
     try {
-      const payload = {
-        ...values,
-        service: getServiceLabel(values.serviceCategory, values.service),
-        locale,
-      }
-      const res = await fetch('/api/booking', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+      await createBooking({
+        name: values.name,
+        email: values.email,
+        phone: values.phone,
+        serviceCategory: values.serviceCategory,
+        serviceCode,
+        locationType: values.locationType,
+        streetAddress: values.streetAddress,
+        date: values.date,
+        startsAt: values.startsAt,
+        message: values.message,
+        locale: locale === 'en' ? 'en' : 'sl',
       })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        setSubmitError(data.error ?? t('errors.submitError'))
+      setSubmitted(true)
+    } catch (err) {
+      if (err instanceof BookingApiError) {
+        if (err.code === 'SLOT_TAKEN') {
+          setSubmitError(t('errors.slotTaken'))
+          setValues((prev) => ({ ...prev, startsAt: '' }))
+          await refreshSlots(values.date, serviceCode)
+          return
+        }
+        if (err.code === 'RATE_LIMITED') {
+          setSubmitError(t('errors.rateLimited'))
+          return
+        }
+        setSubmitError(err.message || t('errors.submitError'))
         return
       }
-      setSubmitted(true)
-    } catch {
       setSubmitError(t('errors.networkError'))
     } finally {
       setSending(false)
@@ -469,50 +539,92 @@ export default function Contact() {
                       </div>
                       <FieldError id="contact-locationType-error" message={touched.locationType ? errors.locationType : undefined} />
                     </div>
-                    {values.locationType === 'mobile' && (
-                      <div className="flex-1 min-w-[130px]">
-                        <label htmlFor="contact-distance" className="sr-only">{t('distance')}</label>
-                        <div className="relative">
-                          <select
-                            id="contact-distance"
-                            name="distance"
-                            value={values.distance}
-                            onChange={handleChange}
-                            onBlur={handleBlur}
-                            required
-                            className={getSelectClass('distance')}
-                            aria-invalid={!!errors.distance}
-                            aria-describedby={errors.distance ? 'contact-distance-error' : undefined}
-                          >
-                            <option value="" disabled hidden>{t('distance')}</option>
-                            {distanceOptions.map(({ value, label }) => (
-                              <option key={value} value={value}>{label}</option>
-                            ))}
-                          </select>
-                          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-text-muted" />
-                        </div>
-                        <FieldError id="contact-distance-error" message={touched.distance ? errors.distance : undefined} />
-                      </div>
-                    )}
                   </div>
+                  {values.locationType === 'mobile' && (
+                    <div className="mt-4">
+                      <FieldLabel htmlFor="contact-streetAddress" required>{t('streetAddress')}</FieldLabel>
+                      <input
+                        type="text"
+                        id="contact-streetAddress"
+                        name="streetAddress"
+                        value={values.streetAddress}
+                        onChange={handleChange}
+                        onBlur={handleBlur}
+                        required
+                        maxLength={500}
+                        autoComplete="street-address"
+                        placeholder={t('placeholderStreetAddress')}
+                        className={getInputClass('streetAddress')}
+                        aria-invalid={!!errors.streetAddress}
+                        aria-describedby={errors.streetAddress ? 'contact-streetAddress-error' : undefined}
+                      />
+                      <FieldError id="contact-streetAddress-error" message={touched.streetAddress ? errors.streetAddress : undefined} />
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-4">
                   <FieldLabel htmlFor="contact-date" required>{t('preferredDate')}</FieldLabel>
-                  <input
+                  <BookingDatePicker
                     id="contact-date"
                     name="date"
-                    type="date"
                     value={values.date}
-                    min={new Date().toISOString().slice(0, 10)}
-                    onChange={handleChange}
-                    onBlur={handleBlur}
+                    serviceCode={serviceCode}
+                    minDate={today}
                     required
-                    className={`${getInputClass('date')} date-picker-white-icon`}
-                    aria-invalid={!!errors.date}
-                    aria-describedby={errors.date ? 'contact-date-error' : undefined}
+                    invalid={!!errors.date}
+                    describedBy={errors.date ? 'contact-date-error' : undefined}
+                    onChange={(date) => {
+                      setValues((prev) => ({ ...prev, date, startsAt: '' }))
+                      setTouched((prev) => ({ ...prev, date: true }))
+                      setErrors((prev) => ({
+                        ...prev,
+                        date: validateField('date', date),
+                        startsAt: undefined,
+                      }))
+                    }}
+                    onBlur={() => setTouched((prev) => ({ ...prev, date: true }))}
                   />
                   <FieldError id="contact-date-error" message={touched.date ? errors.date : undefined} />
+                </div>
+
+                <div className="mt-4">
+                  <FieldLabel htmlFor="contact-startsAt" required>{t('preferredTime')}</FieldLabel>
+                  <div className="relative">
+                    <select
+                      id="contact-startsAt"
+                      name="startsAt"
+                      value={values.startsAt}
+                      onChange={handleChange}
+                      onBlur={handleBlur}
+                      disabled={slotsLoading || slotsFailed || !serviceCode || !values.date || slots.length === 0}
+                      className={getSelectClass('startsAt', 'disabled:opacity-50 disabled:cursor-not-allowed')}
+                      aria-invalid={!!errors.startsAt || slotsFailed}
+                      aria-describedby={errors.startsAt || slotsFailed ? 'contact-startsAt-error' : undefined}
+                    >
+                      <option value="" disabled hidden>
+                        {slotsLoading
+                          ? t('loadingSlots')
+                          : slotsFailed
+                            ? t('errors.slotsLoad')
+                            : !serviceCode || !values.date
+                              ? t('selectDateFirst')
+                              : slots.length === 0
+                                ? t('noSlots')
+                                : t('selectTime')}
+                      </option>
+                      {slots.map((iso) => (
+                        <option key={iso} value={iso}>
+                          {formatSlotTime(iso, locale)}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-text-muted" />
+                  </div>
+                  <FieldError
+                    id="contact-startsAt-error"
+                    message={slotsFailed ? t('errors.slotsLoad') : (touched.startsAt ? errors.startsAt : undefined)}
+                  />
                 </div>
 
                 <GroupSeparator />
@@ -533,7 +645,13 @@ export default function Contact() {
                   <FieldError id="contact-message-error" message={touched.message ? errors.message : undefined} />
                 </div>
 
-                <div className="mt-6">
+                <p className="mt-6 text-center text-body-sm text-text-muted">
+                  {t('privacyNotice')}{' '}
+                  <Link href="/privacy" className="text-premium-accent hover:underline">
+                    {t('privacyLink')}
+                  </Link>.
+                </p>
+                <div className="mt-4">
                   <motion.button
                     type="submit"
                     disabled={sending}

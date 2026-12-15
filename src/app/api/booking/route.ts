@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 const RATE_LIMIT_KEY_PREFIX = "booking:";
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// Server-side required fields. Distance required when locationType is mobile.
+// Server-side required fields.
 const REQUIRED_FIELDS = [
   "name",
   "email",
@@ -214,12 +214,6 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
-    if (locationType === "mobile" && !distance?.trim()) {
-      return NextResponse.json(
-        { error: TEXT.errors.missingDistance },
-        { status: 400 },
-      );
-    }
     if (!EMAIL_REGEX.test(email.trim())) {
       return NextResponse.json(
         { error: TEXT.errors.invalidEmail },
@@ -244,10 +238,7 @@ export async function POST(request: Request) {
       console.error(
         "RESEND_API_KEY is not set (add it in Vercel → Settings → Environment Variables → Production, then redeploy).",
       );
-      return NextResponse.json(
-        { error: TEXT.errors.generic },
-        { status: 500 },
-      );
+      return NextResponse.json({ error: TEXT.errors.generic }, { status: 500 });
     }
 
     const resend = new Resend(resendApiKey);
