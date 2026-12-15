@@ -9,16 +9,16 @@ The site does not store appointments. It asks a separate booking API which days 
 | Part | Role | Runs on |
 | --- | --- | --- |
 | This website | Marketing page and booking form | Vercel, [ashine.si](https://ashine.si) |
-| Booking API | Java 21 and Spring Boot. Calendar, Postgres, and email | Railway |
-| Admin | The owner's day, week, and settings | Vercel |
+| Booking API | Java 21 and Spring Boot. Calendar, Postgres, and email | Railway, [api.ashine.si](https://api.ashine.si) |
+| Admin | The owner's day, week, history, and settings | Vercel, [ashine-admin.vercel.app](https://ashine-admin.vercel.app) |
 
 ## How a booking works
 
 1. The customer picks a service. The page loads which days can be booked.
 2. They pick a day, then a start time. Sunday is closed. A full or blocked day cannot be chosen.
 3. **We come to you** asks for a street address. A visit at the studio does not.
-4. Submit stores the appointment as pending. The owner and the customer get an email.
-5. The same appointment shows up in the admin, where it can be confirmed, moved, or cancelled.
+4. Submit stores the appointment as pending. The owner and the customer get an email. The day before a pending or confirmed job, the customer gets one reminder.
+5. The same appointment shows up in the admin, where it can be confirmed, moved, marked done, or cancelled. History keeps it until the API deletes it, 24 months later. Export a CSV from History if a copy is needed sooner.
 
 Hours are Monday to Saturday, 08:00–18:00, in Maribor local time. The database uses the `Europe/Ljubljana` zone, which is the zone id for all of Slovenia.
 
@@ -76,7 +76,7 @@ These are the live admin screens. The public form is the front door. This is the
 
 ![Appointment detail with confirm, done, and cancel](docs/screenshots/appointment.png)
 
-**History.** Every request stays here, including cancelled ones, and can be exported.
+**History.** Pending, confirmed, done, and cancelled, with a CSV export. Rows are deleted after 24 months.
 
 ![History of two bookings](docs/screenshots/history.png)
 
@@ -118,4 +118,4 @@ npm run build
 npm start
 ```
 
-More detail is in [DOCUMENTATION.md](./DOCUMENTATION.md). Colours and type are in [DESIGN-SYSTEM.md](./DESIGN-SYSTEM.md). Motion is in [ANIMATIONS.md](./ANIMATIONS.md).
+More detail is in [DOCUMENTATION.md](./DOCUMENTATION.md). Deploy steps are in [DEPLOYMENT.md](./DEPLOYMENT.md). Colours and type are in [DESIGN-SYSTEM.md](./DESIGN-SYSTEM.md). Motion is in [ANIMATIONS.md](./ANIMATIONS.md).
