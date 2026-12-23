@@ -524,5 +524,12 @@
     "radius": "Service Radius",
     "free": "Free Travel",
     "rating": "Satisfaction"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "description": "This page does not exist on ashine.si.",
+    "body": "The address may be mistyped, or the page may have moved. You can go back to the home page or book an appointment.",
+    "home": "Back to home",
+    "book": "Book an appointment"
   }
 }

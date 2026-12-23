@@ -524,5 +524,12 @@
     "radius": "Območje storitve",
     "free": "Brezplačen prevoz",
     "rating": "Zadovoljstvo strank"
+  },
+  "notFound": {
+    "title": "Stran ni najdena",
+    "description": "Te strani na ashine.si ni.",
+    "body": "Naslov je morda napačen ali pa se je stran premaknila. Lahko se vrnete na začetno stran ali rezervirate termin.",
+    "home": "Na začetno stran",
+    "book": "Rezerviraj termin"
   }
 }
